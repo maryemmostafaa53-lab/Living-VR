@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Living Room - Virtual Interior with A-Frame</title>
+  <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+  <style>
+    :root {
+      --panel: rgba(36, 40, 37, 0.84);
+      --ink: #F1ECE2;
+      --muted: #B9B3A5;
+      --line: rgba(241, 236, 226, 0.16);
+      --brass: #E6C48A;
+    }
+    body { margin: 0; overflow: hidden; font-family: "Segoe UI", Roboto, system-ui, sans-serif; }
+    [hidden] { display: none !important; }
+
+    /* ---------- Design panel ---------- */
+    #dock { position: fixed; top: 10px; left: 10px; z-index: 9999; width: 236px; max-width: calc(100vw - 20px); }
+    #toggle {
+      display: block; width: 100%; box-sizing: border-box;
+      padding: 10px 14px; border: 0; border-radius: 12px;
+      background: var(--panel); color: var(--ink);
+      font: 600 15px "Segoe UI", Roboto, system-ui, sans-serif; text-align: left;
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); cursor: pointer;
+    }
+    #panel {
+      margin-top: 6px; padding: 6px 14px 14px; border-radius: 12px;
+      background: var(--panel); color: var(--ink);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      max-height: calc(100vh - 190px); max-height: calc(100dvh - 190px); overflow-y: auto;
+    }
+    .group { padding: 10px 0 8px; border-bottom: 1px solid var(--line); }
+    .group:last-of-type { border-bottom: 0; }
+    .group-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+    .group-title { font-size: 13px; font-weight: 600; }
+    .group-name { font-size: 12px; color: var(--muted); }
+    .swatches { display: flex; gap: 10px; flex-wrap: wrap; }
+    .swatch {
+      width: 30px; height: 30px; padding: 0; border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.35); cursor: pointer;
+      transition: transform .12s ease;
+    }
+    .swatch:hover { transform: scale(1.1); }
+    .swatch.on { outline: 2px solid var(--brass); outline-offset: 3px; border-color: transparent; }
+    .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+    .chip {
+      flex: 1 1 auto; padding: 9px 10px; border-radius: 9px;
+      border: 1px solid var(--line); background: rgba(255,255,255,0.06);
+      color: var(--ink); font: 500 13px "Segoe UI", Roboto, system-ui, sans-serif; cursor: pointer;
+    }
+    .chip.on { background: var(--brass); border-color: var(--brass); color: #2B2620; }
+    .hint { margin: 7px 0 0; font-size: 12px; color: var(--muted); line-height: 1.35; }
+    .actions { display: flex; gap: 6px; padding-top: 12px; }
+    .actions button {
+      flex: 1; padding: 11px 8px; border-radius: 9px; border: 1px solid var(--line);
+      background: transparent; color: var(--ink);
+      font: 600 13px "Segoe UI", Roboto, system-ui, sans-serif; cursor: pointer;
+    }
+    .actions button.primary { background: var(--brass); border-color: var(--brass); color: #2B2620; }
+    .status-line { min-height: 16px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+
+    /* ---------- VR bar (split-screen mode) ---------- */
+    #vrbar {
+      position: fixed; top: 8px; left: 8px; z-index: 9999;
+      display: flex; gap: 6px; align-items: center;
+      padding: 6px; border-radius: 10px; background: var(--panel); color: var(--ink);
+    }
+    #vrbar button {
+      padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line);
+      background: rgba(255,255,255,0.08); color: var(--ink);
+      font: 600 13px "Segoe UI", Roboto, system-ui, sans-serif; cursor: pointer;
+    }
+    #vrstatus { font-size: 13px; max-width: 220px; }
+
+    /* ---------- Arrow buttons (normal view) ---------- */
+    #mobile-controls {
+      position: fixed; bottom: 22px; right: 18px; z-index: 999;
+      display: grid; grid-template-columns: 56px 56px 56px; grid-template-rows: 56px 56px;
+      gap: 6px; touch-action: none;
+    }
+    .control-btn {
+      width: 56px; height: 56px; border: 2px solid rgba(255,255,255,0.8); border-radius: 14px;
+      background: rgba(55, 70, 62, 0.75); color: white; font-size: 24px;
+      display: flex; align-items: center; justify-content: center;
+      user-select: none; -webkit-user-select: none; touch-action: none;
+    }
+    .control-btn:active, .control-btn.pressed { background: rgba(190, 150, 90, 0.95); }
+    #up { grid-column: 2; grid-row: 1; }
+    #left { grid-column: 1; grid-row: 2; }
+    #down { grid-column: 2; grid-row: 2; }
+    #right { grid-column: 3; grid-row: 2; }
+    #instructions {
+      position: fixed; top: 12px; right: 12px; z-index: 999; max-width: 34vw;
+      background: rgba(0,0,0,0.5); color: white; padding: 8px 12px; border-radius: 10px;
+      font-size: 12px; text-align: center; pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Design panel (built by the script below) -->
+  <div id="dock">
+    <button id="toggle" aria-expanded="true">Design the room</button>
+    <div id="panel"></div>
+  </div>
+
+  <!-- Shown only in split-screen VR mode -->
+  <div id="vrbar" hidden>
+    <button id="exitVR">Exit VR</button>
+    <button id="recenter">Recenter</button>
+    <span id="vrstatus"></span>
+  </div>
+
+  <div id="instructions">Drag to look around | Arrows or WASD to move</div>
+  <div id="mobile-controls">
+    <button class="control-btn" id="up" data-move="forward">▲</button>
+    <button class="control-btn" id="left" data-move="left">◀</button>
+    <button class="control-btn" id="down" data-move="backward">▼</button>
+    <button class="control-btn" id="right" data-move="right">▶</button>
+  </div>
+
+  <a-scene vr-mode-ui="enabled: false" renderer="physicallyCorrectLights: false" background="color: #CFE0E8">
+
+    <!-- ================= LIGHTING ================= -->
+    <a-light id="ambient" type="ambient" color="#FFE6C4" intensity="0.38"></a-light>
+    <a-light id="hemi" type="hemisphere" color="#FFF1DC" groundColor="#C9B49A" intensity="0.2"></a-light>
+
+    <!-- ================= ROOM SHELL (inner size 6 m x 5.6 m x 3 m) ================= -->
+    <a-box position="0 -0.05 -2.2" width="6.2" height="0.1" depth="5.8" color="#C8AA84"></a-box>
+    <a-box class="wallColor" id="backWall" position="0 1.5 -5.05" width="6.2" height="3" depth="0.1" color="#E8DECD"></a-box>
+    <a-box class="wallColor" position="-3.05 1.5 -2.2" width="0.1" height="3" depth="5.8" color="#E8DECD"></a-box>
+    <a-box class="wallColor" position="3.05 1.5 -2.2" width="0.1" height="3" depth="5.8" color="#E8DECD"></a-box>
+    <a-box class="wallColor" position="0 1.5 0.65" width="6.2" height="3" depth="0.1" color="#E8DECD"></a-box>
+    <a-box position="0 3.05 -2.2" width="6.2" height="0.1" depth="5.8" color="#F6F1E8"></a-box>
+    <!-- skirting boards -->
+    <a-box position="0 0.06 -4.98" width="6" height="0.12" depth="0.04" color="#F6F1E8"></a-box>
+    <a-box position="-2.98 0.06 -2.2" width="0.04" height="0.12" depth="5.6" color="#F6F1E8"></a-box>
+    <a-box position="2.98 0.06 -2.2" width="0.04" height="0.12" depth="5.6" color="#F6F1E8"></a-box>
+
+    <!-- ceiling downlights -->
+    <a-entity position="-1.5 0 -1.2">
+      <a-cylinder position="0 2.99 0" radius="0.1" height="0.02" color="#FFF3D6" material="emissive: #FFE2B0; emissiveIntensity: 1"></a-cylinder>
+      <a-light class="downLight" type="point" position="0 2.8 0" color="#FFD9A6" intensity="0.32" distance="7" decay="1"></a-light>
+    </a-entity>
+    <a-entity position="1.5 0 -1.2">
+      <a-cylinder position="0 2.99 0" radius="0.1" height="0.02" color="#FFF3D6" material="emissive: #FFE2B0; emissiveIntensity: 1"></a-cylinder>
+      <a-light class="downLight" type="point" position="0 2.8 0" color="#FFD9A6" intensity="0.32" distance="7" decay="1"></a-light>
+    </a-entity>
+    <a-entity position="-1.5 0 -3.6">
+      <a-cylinder position="0 2.99 0" radius="0.1" height="0.02" color="#FFF3D6" material="emissive: #FFE2B0; emissiveIntensity: 1"></a-cylinder>
+      <a-light class="downLight" type="point" position="0 2.8 0" color="#FFD9A6" intensity="0.32" distance="7" decay="1"></a-light>
+    </a-entity>
+    <a-entity position="1.5 0 -3.6">
+      <a-cylinder position="0 2.99 0" radius="0.1" height="0.02" color="#FFF3D6" material="emissive: #FFE2B0; emissiveIntensity: 1"></a-cylinder>
+      <a-light class="downLight" type="point" position="0 2.8 0" color="#FFD9A6" intensity="0.32" distance="7" decay="1"></a-light>
+    </a-entity>
+
+    <!-- ================= LARGE RUG ================= -->
+    <a-box position="0 0.01 -2.9" width="4.8" height="0.02" depth="3.6" color="#DCD1BD" class="rugMain"></a-box>
+    <a-box position="0 0.021 -2.9" width="4.5" height="0.004" depth="3.3" color="#E9E1D1" class="rugInner"></a-box>
+
+    <!-- ================= CORNER SOFA (origin = inner corner) ================= -->
+    <a-entity id="sofa" position="-3 0 -5" rotation="0 0 0">
+      <!-- plinth -->
+      <a-box position="0.45 0.04 1.75" width="0.85" height="0.08" depth="3.3" color="#6F5440"></a-box>
+      <a-box position="1.55 0.04 0.45" width="1.1" height="0.08" depth="0.8" color="#6F5440"></a-box>
+      <!-- long section -->
+      <a-box class="sofaMain" position="0.475 0.26 1.75" width="0.95" height="0.36" depth="3.5" color="#9AA791"></a-box>
+      <a-box class="sofaMain" position="0.12 0.72 1.75" width="0.24" height="0.56" depth="3.5" color="#9AA791"></a-box>
+      <a-box class="sofaMain" position="0.475 0.37 3.4" width="0.95" height="0.58" depth="0.2" color="#9AA791"></a-box>
+      <!-- return section -->
+      <a-box class="sofaMain" position="1.55 0.26 0.475" width="1.2" height="0.36" depth="0.95" color="#9AA791"></a-box>
+      <a-box class="sofaMain" position="1.195 0.72 0.12" width="1.91" height="0.56" depth="0.24" color="#9AA791"></a-box>
+      <a-box class="sofaMain" position="2.05 0.37 0.595" width="0.2" height="0.58" depth="0.71" color="#9AA791"></a-box>
+      <!-- seat cushions -->
+      <a-box class="sofaSoft" position="0.6 0.52 0.6" width="0.72" height="0.16" depth="0.72" color="#AEBAA5"></a-box>
+      <a-box class="sofaSoft" position="0.6 0.52 1.55" width="0.72" height="0.16" depth="1.18" color="#AEBAA5"></a-box>
+      <a-box class="sofaSoft" position="0.6 0.52 2.73" width="0.72" height="0.16" depth="1.14" color="#AEBAA5"></a-box>
+      <a-box class="sofaSoft" position="1.45 0.52 0.6" width="0.98" height="0.16" depth="0.72" color="#AEBAA5"></a-box>
+      <!-- throw pillows -->
+      <a-box position="0.34 0.82 1.35" width="0.14" height="0.42" depth="0.42" rotation="0 0 -8" color="#C8A67A"></a-box>
+      <a-box position="0.34 0.8 2.7" width="0.14" height="0.4" depth="0.4" rotation="0 0 8" color="#EDE3D0"></a-box>
+      <a-box position="1.5 0.8 0.34" width="0.42" height="0.4" depth="0.14" rotation="8 0 0" color="#8E9C89"></a-box>
+    </a-entity>
+
+    <!-- ================= ARMCHAIR ================= -->
+    <a-entity id="armchair" position="0.55 0 -4" rotation="0 25 0">
+      <a-cylinder position="-0.33 0.11 -0.3" radius="0.025" height="0.22" color="#8A6A4C"></a-cylinder>
+      <a-cylinder position="0.33 0.11 -0.3" radius="0.025" height="0.22" color="#8A6A4C"></a-cylinder>
+      <a-cylinder position="-0.33 0.11 0.3" radius="0.025" height="0.22" color="#8A6A4C"></a-cylinder>
+      <a-cylinder position="0.33 0.11 0.3" radius="0.025" height="0.22" color="#8A6A4C"></a-cylinder>
+      <a-box class="armMain" position="0 0.32 0" width="0.86" height="0.2" depth="0.82" color="#C2A07A"></a-box>
+      <a-box class="armSoft" position="0 0.49 0.06" width="0.56" height="0.14" depth="0.6" color="#D3B793"></a-box>
+      <a-box class="armMain" position="0 0.73 -0.31" width="0.86" height="0.62" depth="0.22" rotation="-10 0 0" color="#C2A07A"></a-box>
+      <a-box class="armSoft" position="0 0.74 -0.18" width="0.5" height="0.4" depth="0.12" rotation="-12 0 0" color="#D3B793"></a-box>
+      <a-box class="armMain" position="-0.35 0.55 0.02" width="0.16" height="0.3" depth="0.78" color="#C2A07A"></a-box>
+      <a-box class="armMain" position="0.35 0.55 0.02" width="0.16" height="0.3" depth="0.78" color="#C2A07A"></a-box>
+    </a-entity>
+
+    <!-- ================= SIDE TABLE (next to sofa and armchair) ================= -->
+    <a-entity id="sideTable" position="-0.5 0 -4.6">
+      <a-cylinder position="0 0.5 0" radius="0.26" height="0.04" color="#A98B66"></a-cylinder>
+      <a-cylinder position="0.16 0.24 0" radius="0.018" height="0.48" color="#7A5F45"></a-cylinder>
+      <a-cylinder position="-0.08 0.24 0.14" radius="0.018" height="0.48" color="#7A5F45"></a-cylinder>
+      <a-cylinder position="-0.08 0.24 -0.14" radius="0.018" height="0.48" color="#7A5F45"></a-cylinder>
+      <a-cylinder position="0 0.18 0" radius="0.17" height="0.02" color="#8E7253"></a-cylinder>
+      <a-box position="-0.07 0.535 0.02" width="0.2" height="0.03" depth="0.15" rotation="0 20 0" color="#8E9C89"></a-box>
+      <a-cylinder position="0.1 0.59 -0.04" radius="0.04" height="0.08" color="#F1E8D8"></a-cylinder>
+    </a-entity>
+
+    <!-- ================= COFFEE TABLE (centre of the seating area) ================= -->
+    <a-entity id="coffeeTable" position="-0.9 0 -3" rotation="0 90 0">
+      <a-box position="0 0.42 0" width="1.2" height="0.05" depth="0.6" color="#A98B66"></a-box>
+      <a-box position="0 0.15 0" width="1" height="0.03" depth="0.45" color="#8E7253"></a-box>
+      <a-box position="-0.54 0.2 -0.24" width="0.05" height="0.4" depth="0.05" color="#6F5440"></a-box>
+      <a-box position="0.54 0.2 -0.24" width="0.05" height="0.4" depth="0.05" color="#6F5440"></a-box>
+      <a-box position="-0.54 0.2 0.24" width="0.05" height="0.4" depth="0.05" color="#6F5440"></a-box>
+      <a-box position="0.54 0.2 0.24" width="0.05" height="0.4" depth="0.05" color="#6F5440"></a-box>
+      <a-box position="-0.15 0.455 0" width="0.42" height="0.02" depth="0.26" color="#D9CBB6"></a-box>
+      <a-cylinder position="-0.15 0.57 0" radius="0.05" height="0.2" color="#C9B79C"></a-cylinder>
+      <a-sphere position="-0.15 0.72 0" radius="0.1" color="#7E9672"></a-sphere>
+      <a-box position="0.35 0.48 0.05" width="0.3" height="0.04" depth="0.22" rotation="0 12 0" color="#8E9C89"></a-box>
+      <a-box position="0.35 0.52 0.05" width="0.26" height="0.035" depth="0.2" rotation="0 -8 0" color="#C8A67A"></a-box>
+    </a-entity>
+
+    <!-- ================= TV UNIT ================= -->
+    <a-entity id="tvUnit" position="2.99 0 -3.2" rotation="0 -90 0">
+      <a-box position="0 1.15 0.02" width="2.8" height="2.3" depth="0.04" color="#C4AD8E"></a-box>
+      <a-box position="0 0.05 0.25" width="2.1" height="0.1" depth="0.36" color="#3A2E25"></a-box>
+      <a-box position="0 0.31 0.25" width="2.3" height="0.42" depth="0.42" color="#6F5440"></a-box>
+      <a-box position="-0.38 0.31 0.465" width="0.015" height="0.38" depth="0.01" color="#4A3829"></a-box>
+      <a-box position="0.38 0.31 0.465" width="0.015" height="0.38" depth="0.01" color="#4A3829"></a-box>
+      <a-box position="0 1.37 0.07" width="1.7" height="0.98" depth="0.05" color="#151515"></a-box>
+      <a-plane position="0 1.37 0.1" width="1.62" height="0.9" color="#10151B" material="emissive: #1D2733; emissiveIntensity: 0.6"></a-plane>
+      <a-box position="0 0.57 0.3" width="0.9" height="0.06" depth="0.1" color="#262626"></a-box>
+      <a-cylinder position="0.95 0.64 0.25" radius="0.08" height="0.24" color="#D8C7B0"></a-cylinder>
+      <a-sphere position="0.95 0.88 0.25" radius="0.13" color="#6F8A62"></a-sphere>
+      <a-sphere position="1.03 0.96 0.28" radius="0.1" color="#7E9672"></a-sphere>
+      <a-box position="-0.9 0.55 0.25" width="0.3" height="0.05" depth="0.22" color="#EDE3D0"></a-box>
+      <a-box position="-0.9 0.6 0.25" width="0.26" height="0.05" depth="0.2" rotation="0 10 0" color="#B79A74"></a-box>
+    </a-entity>
+
+    <!-- ================= FLOOR LAMP ================= -->
+    <a-entity id="floorLamp" position="2.65 0 -4.6">
+      <a-cylinder position="0 0.02 0" radius="0.2" height="0.04" color="#3A2E25"></a-cylinder>
+      <a-cylinder position="0 0.8 0" radius="0.015" height="1.56" color="#6F5440"></a-cylinder>
+      <a-cylinder position="0 1.62 0" radius="0.22" height="0.32" color="#F1E4CC" material="emissive: #FFE0A8; emissiveIntensity: 0.55"></a-cylinder>
+      <a-light id="lampLight" type="point" position="0 1.55 0" color="#FFC983" intensity="0.4" distance="5" decay="1"></a-light>
+    </a-entity>
+
+    <!-- ================= WINDOW + CURTAINS ================= -->
+    <a-entity id="windowUnit" position="1.8 0 -4.99">
+      <a-box id="pane" position="0 1.55 0.015" width="1.5" height="1.3" depth="0.02" color="#DDE9EE" material="emissive: #DDE9EE; emissiveIntensity: 0.9"></a-box>
+      <a-box position="0 1.55 0.03" width="0.04" height="1.3" depth="0.03" color="#F6F1E8"></a-box>
+      <a-box position="0 1.55 0.03" width="1.5" height="0.04" depth="0.03" color="#F6F1E8"></a-box>
+      <a-box position="0 2.23 0.03" width="1.62" height="0.06" depth="0.05" color="#F6F1E8"></a-box>
+      <a-box position="0 0.87 0.03" width="1.62" height="0.06" depth="0.05" color="#F6F1E8"></a-box>
+      <a-box position="-0.78 1.55 0.03" width="0.06" height="1.42" depth="0.05" color="#F6F1E8"></a-box>
+      <a-box position="0.78 1.55 0.03" width="0.06" height="1.42" depth="0.05" color="#F6F1E8"></a-box>
+      <a-box position="0 0.84 0.09" width="1.8" height="0.04" depth="0.16" color="#F6F1E8"></a-box>
+      <!-- sheer + rod -->
+      <a-plane position="0 1.4 0.07" width="1.7" height="2.5" material="color: #FFFFFF; opacity: 0.22; transparent: true; side: double"></a-plane>
+      <a-cylinder position="0 2.75 0.1" radius="0.015" height="2.6" rotation="0 0 90" color="#6F5440"></a-cylinder>
+      <!-- left drape -->
+      <a-box class="curtMain" position="-1.15 1.4 0.09" width="0.2" height="2.55" depth="0.05" color="#E5DCCB"></a-box>
+      <a-box class="curtMain" position="-0.95 1.4 0.13" width="0.2" height="2.55" depth="0.05" color="#E5DCCB"></a-box>
+      <a-box class="curtMain" position="-0.75 1.4 0.09" width="0.2" height="2.55" depth="0.05" color="#E5DCCB"></a-box>
+      <!-- right drape -->
+      <a-box class="curtMain" position="1.15 1.4 0.09" width="0.2" height="2.55" depth="0.05" color="#E5DCCB"></a-box>
+      <a-box class="curtMain" position="0.95 1.4 0.13" width="0.2" height="2.55" depth="0.05" color="#E5DCCB"></a-box>
+      <a-box class="curtMain" position="0.75 1.4 0.09" width="0.2" height="2.55" depth="0.05" color="#E5DCCB"></a-box>
+      <a-light id="winLight" type="point" position="0 1.6 0.9" color="#DCEBFF" intensity="0.15" distance="6" decay="1"></a-light>
+    </a-entity>
+
+    <!-- ================= PICTURE FRAMES (built by the script, random gallery) ================= -->
+    <a-entity id="frames" position="-2.99 0 -3.25" rotation="0 90 0"></a-entity>
+
+    <!-- ================= CAMERA ================= -->
+    <a-entity id="camera-rig" position="0 0 -0.4" mobile-movement>
+      <a-camera id="view" position="0 1.6 0"
+                look-controls="touchEnabled: true; mouseEnabled: true; magicWindowTrackingEnabled: false"
+                wasd-controls="acceleration: 18"></a-camera>
+    </a-entity>
+  </a-scene>
+
+  <script>
+    /* ============================================================
+       1. HELPERS
+       ============================================================ */
+    const $ = s => document.querySelector(s);
+    const $$ = s => document.querySelectorAll(s);
+    const scene = $('a-scene'), view = $('#view');
+
+    function el(tag, attrs, parent) {
+      const e = document.createElement(tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (parent) parent.appendChild(e);
+      return e;
+    }
+    function paint(selector, color) {
+      $$(selector).forEach(e => e.setAttribute('color', color));
+    }
+
+    /* ============================================================
+       2. WOOD-PLANK FLOOR (thin boards laid on the floor box)
+       ============================================================ */
+    for (let i = 0; i < 14; i++) {
+      el('a-box', {
+        position: '0 0.002 ' + (0.4 - i * 0.4 - 0.2).toFixed(2),
+        width: 6, height: 0.004, depth: 0.4,
+        color: i % 2 ? '#C6A880' : '#CCAF89'
+      }, scene);
+    }
+
+    /* ============================================================
+       3. RANDOM PICTURE GALLERY BEHIND THE SOFA
+       ============================================================ */
+    const FRAMES = [
+      { x: -1.0,  y: 1.85, w: 0.5,  h: 0.7,  r: 0,  frame: '#6E5642', art: 'circle' },
+      { x: -0.35, y: 2.15, w: 0.6,  h: 0.45, r: -3, frame: '#EDE6DA', art: 'dots' },
+      { x: -0.45, y: 1.45, w: 0.35, h: 0.35, r: 4,  frame: '#EDE6DA', art: 'circle' },
+      { x: 0.2,   y: 1.7,  w: 0.45, h: 0.45, r: 2,  frame: '#2F2A26', art: 'blocks' },
+      { x: 0.85,  y: 2.0,  w: 0.5,  h: 0.75, r: 0,  frame: '#B79A74', art: 'sun' },
+      { x: 1.0,   y: 1.3,  w: 0.65, h: 0.45, r: -2, frame: '#6E5642', art: 'lines' }
+    ];
+    const ART_COLORS = ['#8E9C89', '#C8A67A', '#B97C63', '#7F95A6'];
+    function makeFrame(parent, f, n) {
+      const g = el('a-entity', { position: f.x + ' ' + f.y + ' 0.02', rotation: '0 0 ' + f.r }, parent);
+      el('a-box', { width: f.w, height: f.h, depth: 0.04, color: f.frame }, g);
+      el('a-plane', { width: f.w - 0.08, height: f.h - 0.08, position: '0 0 0.025', color: '#F3EEE5' }, g);
+      const c1 = ART_COLORS[n % 4], c2 = ART_COLORS[(n + 1) % 4], s = Math.min(f.w, f.h);
+      if (f.art === 'circle') {
+        el('a-circle', { radius: s * 0.28, position: '0 0 0.035', color: c1 }, g);
+      } else if (f.art === 'dots') {
+        el('a-circle', { radius: s * 0.2, position: (-s * 0.25) + ' 0 0.035', color: c1 }, g);
+        el('a-circle', { radius: s * 0.13, position: (s * 0.2) + ' ' + (-s * 0.05) + ' 0.035', color: c2 }, g);
+      } else if (f.art === 'blocks') {
+        el('a-box', { width: s * 0.3, height: s * 0.5, depth: 0.01, position: (-s * 0.15) + ' 0 0.035', color: c1 }, g);
+        el('a-box', { width: s * 0.25, height: s * 0.3, depth: 0.01, position: (s * 0.18) + ' ' + (-s * 0.08) + ' 0.035', color: c2 }, g);
+      } else if (f.art === 'sun') {
+        el('a-circle', { radius: s * 0.25, position: '0 ' + (f.h * 0.12) + ' 0.035', color: c2 }, g);
+        el('a-box', { width: f.w * 0.6, height: f.h * 0.12, depth: 0.01, position: '0 ' + (-f.h * 0.22) + ' 0.035', color: c1 }, g);
+      } else {
+        for (let k = 0; k < 4; k++) {
+          el('a-box', { width: f.w * 0.55, height: 0.015, depth: 0.01, position: '0 ' + (-0.12 + k * 0.08) + ' 0.035', color: k % 2 ? c1 : c2 }, g);
+        }
+      }
+    }
+    FRAMES.forEach((f, i) => makeFrame($('#frames'), f, i));
+
+    /* ============================================================
+       4. ARROW-BUTTON MOVEMENT (normal view)
+       ============================================================ */
+    AFRAME.registerComponent('mobile-movement', {
+      tick: function (time, deltaTime) {
+        const buttons = $$('[data-move]');
+        if (!buttons.length) return;
+        const speed = 0.003 * deltaTime;
+        const yaw = view.object3D.rotation.y;
+        let forward = 0, sideways = 0;
+        buttons.forEach(b => {
+          if (b.dataset.pressed !== 'true') return;
+          const d = b.dataset.move;
+          if (d === 'forward') forward += 1;
+          if (d === 'backward') forward -= 1;
+          if (d === 'right') sideways += 1;
+          if (d === 'left') sideways -= 1;
+        });
+        this.el.object3D.position.x += (Math.sin(yaw) * forward + Math.cos(yaw) * sideways) * speed;
+        this.el.object3D.position.z += (-Math.cos(yaw) * forward + Math.sin(yaw) * sideways) * speed;
+      }
+    });
+    $$('[data-move]').forEach(button => {
+      button.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        this.dataset.pressed = 'true';
+        this.classList.add('pressed');
+        this.setPointerCapture(e.pointerId);
+      });
+      const stop = () => { button.dataset.pressed = 'false'; button.classList.remove('pressed'); };
+      button.addEventListener('pointerup', stop);
+      button.addEventListener('pointercancel', stop);
+      button.addEventListener('lostpointercapture', stop);
+    });
+
+    /* ============================================================
+       5. DESIGN OPTIONS: colours, layouts, lighting
+       ============================================================ */
+    // Each colour has a name and one or two hex values (main, soft)
+    const COLORS = {
+      wall:    { title: 'Walls',      items: [['Sand', '#E8DECD'], ['Sage mist', '#CBD3C0'], ['Blush clay', '#E3CDBF'], ['Mist blue', '#CDD6D8']] },
+      sofa:    { title: 'Corner sofa', items: [['Sage', '#9AA791', '#AEBAA5'], ['Oat', '#CDBFA6', '#DDD2BD'], ['Clay', '#BE8B72', '#CFA38D'], ['Slate', '#8C9BA6', '#A3B0B9']] },
+      chair:   { title: 'Armchair',   items: [['Camel', '#C2A07A', '#D3B793'], ['Cream', '#E4DACB', '#EEE6D9'], ['Dusty blue', '#7F95A6', '#98ABB9'], ['Rust', '#B97C63', '#CB927A']] },
+      rug:     { title: 'Rug',        items: [['Ivory', '#DCD1BD', '#E9E1D1'], ['Stone', '#B9B3A6', '#CCC7BB'], ['Dune', '#CDB59A', '#DACABA'], ['Mist', '#B7C1C3', '#C9D1D2']] },
+      curtain: { title: 'Curtains',   items: [['Cream', '#E5DCCB'], ['Sage', '#B8C2AE'], ['Blush', '#D9BBA9'], ['Mist', '#B5C0C6']] }
+    };
+    function applyColor(key, c) {
+      if (key === 'wall')    paint('.wallColor', c[1]);
+      if (key === 'sofa')    { paint('.sofaMain', c[1]); paint('.sofaSoft', c[2]); }
+      if (key === 'chair')   { paint('.armMain', c[1]);  paint('.armSoft', c[2]); }
+      if (key === 'rug')     { paint('.rugMain', c[1]);  paint('.rugInner', c[2]); }
+      if (key === 'curtain') paint('.curtMain', c[1]);
+    }
+
+    // Layout presets: [x, y, z, rotationY in degrees]
+    const LAYOUTS = {
+      A: { // sofa in the left corner, TV on the right wall
+        sofa: [-3, 0, -5, 0],        tvUnit: [2.99, 0, -3.2, -90],
+        armchair: [0.55, 0, -4, 25], sideTable: [-0.5, 0, -4.6, 0],
+        coffeeTable: [-0.9, 0, -3, 90], floorLamp: [2.65, 0, -4.6, 0],
+        windowUnit: [1.8, 0, -4.99, 0], frames: [-2.99, 0, -3.25, 90]
+      },
+      B: { // sofa in the right corner, TV on the front wall
+        sofa: [3, 0, -5, -90],       tvUnit: [1.2, 0, 0.6, 180],
+        armchair: [-1.7, 0, -3.9, 20], sideTable: [-0.8, 0, -4.65, 0],
+        coffeeTable: [1.2, 0, -2.9, 0], floorLamp: [-2.75, 0, -4.7, 0],
+        windowUnit: [-1.8, 0, -4.99, 0], frames: [1.25, 0, -4.99, 0]
+      }
+    };
+    const tweens = {};
+    function moveTo(id, p, instant) {
+      const e = $('#' + id), o = e.object3D;
+      const toRot = p[3] * Math.PI / 180;
+      if (instant) { o.position.set(p[0], p[1], p[2]); o.rotation.y = toRot; return; }
+      const p0 = o.position.clone(), r0 = o.rotation.y;
+      let d = toRot - r0; d = Math.atan2(Math.sin(d), Math.cos(d));
+      const t0 = performance.now(), ms = 800, token = (tweens[id] = (tweens[id] || 0) + 1);
+      (function step(now) {
+        if (tweens[id] !== token) return;
+        const t = Math.min(1, (now - t0) / ms), k = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        o.position.set(p0.x + (p[0] - p0.x) * k, p0.y + (p[1] - p0.y) * k, p0.z + (p[2] - p0.z) * k);
+        o.rotation.y = r0 + d * k;
+        if (t < 1) requestAnimationFrame(step);
+      })(t0);
+    }
+    function applyLayout(name, instant) {
+      for (const id in LAYOUTS[name]) moveTo(id, LAYOUTS[name][id], instant);
+    }
+
+    // Lighting presets
+    const LIGHTS = {
+      Day:     { amb: ['#FFF3E0', 0.5],  hemi: ['#FFFFFF', 0.3],  down: 0.2,  lamp: 0,    win: 0.3,  sky: '#CFE0E8', pane: '#EAF3F8' },
+      Warm:    { amb: ['#FFE6C4', 0.38], hemi: ['#FFF1DC', 0.2],  down: 0.32, lamp: 0.4,  win: 0.15, sky: '#CFE0E8', pane: '#DDE9EE' },
+      Evening: { amb: ['#FFD2A0', 0.3],  hemi: ['#E8C9A0', 0.15], down: 0.45, lamp: 0.85, win: 0,    sky: '#1F2A3A', pane: '#27344A' }
+    };
+    function setLight(name) {
+      const L = LIGHTS[name];
+      $('#ambient').setAttribute('light', { color: L.amb[0], intensity: L.amb[1] });
+      $('#hemi').setAttribute('light', { color: L.hemi[0], intensity: L.hemi[1] });
+      $$('.downLight').forEach(e => e.setAttribute('light', 'intensity', L.down));
+      $('#lampLight').setAttribute('light', 'intensity', L.lamp);
+      $('#winLight').setAttribute('light', 'intensity', L.win);
+      $('#pane').setAttribute('material', { color: L.pane, emissive: L.pane, emissiveIntensity: name === 'Evening' ? 0.35 : 0.9 });
+      scene.setAttribute('background', 'color', L.sky);
+    }
+
+    /* ============================================================
+       6. BUILD THE DESIGN PANEL
+       ============================================================ */
+    const panel = $('#panel');
+    const state = { wall: 0, sofa: 0, chair: 0, rug: 0, curtain: 0, layout: 'A', light: 'Warm' };
+    const swatchRows = {};
+
+    function group(title) {
+      const g = el('div', { class: 'group' }, panel);
+      const head = el('div', { class: 'group-head' }, g);
+      el('span', { class: 'group-title' }, head).textContent = title;
+      const name = el('span', { class: 'group-name' }, head);
+      return { g, name };
+    }
+    Object.keys(COLORS).forEach(key => {
+      const cfg = COLORS[key], gr = group(cfg.title);
+      const row = el('div', { class: 'swatches' }, gr.g);
+      swatchRows[key] = { row, name: gr.name };
+      cfg.items.forEach((item, i) => {
+        const b = el('button', { class: 'swatch', title: item[0], 'aria-label': cfg.title + ': ' + item[0] }, row);
+        b.style.background = item[1];
+        b.onclick = () => { state[key] = i; applyColor(key, item); refresh(); };
+      });
+    });
+
+    // layout chips
+    const lg = group('Layout');
+    const lrow = el('div', { class: 'chips' }, lg.g);
+    const lchips = {};
+    ['A', 'B'].forEach(n => {
+      const b = el('button', { class: 'chip' }, lrow);
+      b.textContent = 'Layout ' + n;
+      b.onclick = () => { state.layout = n; applyLayout(n, false); refresh(); };
+      lchips[n] = b;
+    });
+    el('p', { class: 'hint' }, lg.g).textContent = 'A: sofa on the left, TV on the right wall. B: sofa on the right, TV on the front wall.';
+
+    // light chips
+    const gl = group('Lighting');
+    const grow = el('div', { class: 'chips' }, gl.g);
+    const gchips = {};
+    Object.keys(LIGHTS).forEach(n => {
+      const b = el('button', { class: 'chip' }, grow);
+      b.textContent = n;
+      b.onclick = () => { state.light = n; setLight(n); refresh(); };
+      gchips[n] = b;
+    });
+
+    // actions
+    const actions = el('div', { class: 'actions' }, panel);
+    const resetBtn = el('button', {}, actions); resetBtn.textContent = 'Reset';
+    const enterBtn = el('button', { class: 'primary' }, actions); enterBtn.textContent = 'Enter VR';
+    const panelStatus = el('div', { class: 'status-line' }, panel);
+
+    function refresh() {
+      Object.keys(COLORS).forEach(key => {
+        const row = swatchRows[key];
+        [...row.row.children].forEach((b, i) => b.classList.toggle('on', i === state[key]));
+        row.name.textContent = COLORS[key].items[state[key]][0];
+      });
+      for (const n in lchips) lchips[n].classList.toggle('on', state.layout === n);
+      for (const n in gchips) gchips[n].classList.toggle('on', state.light === n);
+    }
+    resetBtn.onclick = () => {
+      Object.assign(state, { wall: 0, sofa: 0, chair: 0, rug: 0, curtain: 0, layout: 'A', light: 'Warm' });
+      Object.keys(COLORS).forEach(k => applyColor(k, COLORS[k].items[0]));
+      applyLayout('A', false); setLight('Warm'); refresh();
+    };
+
+    // open / close the panel
+    const toggle = $('#toggle');
+    function openPanel(open) {
+      panel.hidden = !open;
+      toggle.setAttribute('aria-expanded', open);
+      toggle.textContent = open ? 'Design the room' : 'Design the room  +';
+    }
+    toggle.onclick = () => openPanel(panel.hidden);
+    openPanel(window.innerWidth >= 760);
+
+    refresh();
+    scene.addEventListener('loaded', () => { applyLayout('A', true); setLight('Warm'); });
+
+    /* ============================================================
+       7. MOBILE VR: split screen + phone orientation
+       ============================================================ */
+    const vrbar = $('#vrbar'), vrstatus = $('#vrstatus');
+    const exitBtn = $('#exitVR'), recenterBtn = $('#recenter');
+    const hideInVR = [$('#dock'), $('#mobile-controls'), $('#instructions')];
+    function setStatus(t) { panelStatus.textContent = t; vrstatus.textContent = t; }
+
+    scene.addEventListener('loaded', () => {
+      const T = AFRAME.THREE, renderer = scene.renderer, stereo = new T.StereoCamera();
+      stereo.eyeSep = 0.064; stereo.aspect = 0.5;
+      const original = renderer.render.bind(renderer), size = new T.Vector2();
+      let active = false, saved, raw = null, reference = null;
+      const euler = new T.Euler(), q = new T.Quaternion(), z = new T.Vector3(0, 0, 1),
+            fix = new T.Quaternion(-Math.sqrt(.5), 0, 0, Math.sqrt(.5));
+      const rad = T.MathUtils.degToRad;
+
+      function orientation(e) {
+        if (e.alpha == null || e.beta == null || e.gamma == null) return;
+        const angle = screen.orientation?.angle ?? window.orientation ?? 0;
+        euler.set(rad(e.beta), rad(e.alpha), -rad(e.gamma), 'YXZ');
+        raw = new T.Quaternion().setFromEuler(euler).multiply(fix).multiply(q.setFromAxisAngle(z, -rad(angle)));
+        if (!reference) { reference = raw.clone(); setStatus('Tracking active'); }
+        view.object3D.quaternion.copy(saved.rotation).multiply(reference.clone().invert().multiply(raw));
+      }
+
+      // Render the same scene twice, from two eye cameras 6.4 cm apart.
+      renderer.render = function (world, camera) {
+        if (!active || camera !== scene.camera) return original(world, camera);
+        camera.updateMatrixWorld(true); stereo.update(camera);
+        renderer.getSize(size); const w = Math.floor(size.x / 2), h = size.y;
+        renderer.setScissorTest(true);
+        renderer.setViewport(0, 0, w, h); renderer.setScissor(0, 0, w, h); original(world, stereo.cameraL);
+        renderer.setViewport(w, 0, size.x - w, h); renderer.setScissor(w, 0, size.x - w, h); original(world, stereo.cameraR);
+        renderer.setScissorTest(false); renderer.setViewport(0, 0, size.x, h);
+      };
+
+      enterBtn.onclick = async () => {
+        if (!window.isSecureContext) { setStatus('Use HTTPS for sensors'); return; }
+        if (!window.DeviceOrientationEvent) { setStatus('Orientation unavailable'); return; }
+        try {
+          if (typeof DeviceOrientationEvent.requestPermission === 'function' &&
+              await DeviceOrientationEvent.requestPermission() !== 'granted') {
+            setStatus('Permission denied'); return;
+          }
+        } catch (e) { setStatus('Sensor permission failed'); return; }
+        saved = { rotation: view.object3D.quaternion.clone() }; reference = null; raw = null;
+        view.setAttribute('look-controls', 'enabled', false);
+        view.setAttribute('wasd-controls', 'enabled', false);
+        active = true;
+        hideInVR.forEach(e => e.hidden = true);
+        vrbar.hidden = false;
+        setStatus('Waiting for sensor data; hold phone horizontally');
+        window.addEventListener('deviceorientation', orientation);
+      };
+
+      recenterBtn.onclick = () => { if (raw) reference = raw.clone(); };
+
+      exitBtn.onclick = () => {
+        active = false;
+        window.removeEventListener('deviceorientation', orientation);
+        view.object3D.quaternion.copy(saved.rotation);
+        view.setAttribute('look-controls', 'enabled', true);
+        view.setAttribute('wasd-controls', 'enabled', true);
+        hideInVR.forEach(e => e.hidden = false);
+        vrbar.hidden = true;
+        setStatus('Normal view');
+      };
+    });
+  </script>
+</body>
+</html>
